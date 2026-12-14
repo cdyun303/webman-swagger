@@ -3,6 +3,10 @@
 namespace plugin\swagger\app\controller;
 
 use OpenApi\Generator;
+use plugin\swagger\app\common\processors\AutoAuthProcessor;
+use plugin\swagger\app\common\processors\AutoFormProcessor;
+use plugin\swagger\app\common\processors\AutoPaginationProcessor;
+use plugin\swagger\app\common\processors\AutoResponseProcessor;
 use plugin\swagger\app\common\Util;
 use support\Request;
 use support\Response;
@@ -85,13 +89,26 @@ class IndexController
         if (Util::getSwaggerLogin() && !$session->has($this->SESSION_ID)) {
             return '';
         } else {
+            $customProcessors = [
+                new AutoAuthProcessor(),
+                new AutoPaginationProcessor(),
+                new AutoResponseProcessor(),
+                new AutoFormProcessor(),
+            ];
+
             $name = input('urls_primaryName');
             $info = $this->getUrlInfo($name);
-            $openapi = (new Generator())->generate([$info['scan_path']], null, true);
-            $openapi->info->title = $info['title'];
-            $openapi->info->description = $info['description'];
+            $result = (new \OpenApi\Builder())
+                ->withGenerator(function (Generator $generator) use ($customProcessors): void {
+                    foreach ($customProcessors as $processor) {
+                        $generator->getProcessorPipeline()->add($processor);
+                    }
+                })
+                ->addSource([$info['scan_path']])
+                ->build();
+
             header('Content-Type: application/json');
-            return json($openapi);
+            return $result->toJson();
         }
     }
 
